@@ -22,7 +22,7 @@ def download(work: Path, revision: str = "main", repo: str = REPO, token=None, w
     Returns that folder; it holds corpus.json with the repo, the requested revision and the commit."""
     from huggingface_hub import snapshot_download
 
-    token = token or os.environ.get("HF_TOKEN")
+    token = token or os.environ.get("HF_TOKEN") or None  # an empty variable means "not set"
     sha = resolve(revision, repo, token)
     out = Path(work) / "corpus" / sha
     meta = out / "corpus.json"

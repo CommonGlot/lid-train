@@ -29,6 +29,16 @@ from .recipes import RECIPES, recipe
 STEPS = ["download", "prepare", "train", "quantize", "check"]
 
 
+def corpus_fingerprint(corpus: Path) -> str:
+    """Identifies a local corpus folder (one without corpus.json) by its files: path, size and modification time of
+    every data/LABEL/*.txt. Two different folders never share prepared training data."""
+    h = hashlib.sha1()
+    for f in sorted((corpus / "data").glob("*/*.txt")):
+        st = f.stat()
+        h.update(f"{f.relative_to(corpus)}\t{st.st_size}\t{st.st_mtime_ns}\n".encode())
+    return h.hexdigest()[:8]
+
+
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
@@ -61,7 +71,7 @@ def run(a):
     if a.corpus_dir:
         corpus = Path(a.corpus_dir)
         commit = json.loads((corpus / "corpus.json").read_text())["commit"] if (corpus / "corpus.json").exists() \
-            else "local"
+            else "local-" + corpus_fingerprint(corpus)
     else:
         corpus = dl.download(work, a.revision, workers=a.download_workers, log=log)
         commit = json.loads((corpus / "corpus.json").read_text())["commit"]
@@ -70,7 +80,7 @@ def run(a):
     pcfg = PrepareConfig(**{**rec["prepare"], "workers": min(threads, a.prepare_workers or threads)})
     pkey = {k: v for k, v in asdict(pcfg).items() if k not in ("workers",)}
     phash = hashlib.sha1(json.dumps(pkey, sort_keys=True).encode()).hexdigest()[:8]
-    data = work / "data" / f"{commit[:7]}-{phash}"
+    data = work / "data" / f"{commit if commit.startswith('local-') else commit[:7]}-{phash}"
     if "prepare" in force or not (data / "prepare.json").exists():
         log(f"preparing training data in {data}")
         t = time.time()

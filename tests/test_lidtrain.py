@@ -105,3 +105,13 @@ def test_run_torch_end_to_end(corpus, tmp_path):
     check = json.loads((out / "check.json").read_text())
     assert check["model.bin"]["full"]["p@1"] > 0.9
     assert list((work / "data").glob("*/dictionary-*.bin"))  # the dictionary cache was written
+
+
+def test_local_corpus_fingerprint(tmp_path):
+    from lidtrain.cli import corpus_fingerprint
+    for name in ("a", "b"):
+        (tmp_path / name / "data" / "eng_Latn").mkdir(parents=True)
+        (tmp_path / name / "data" / "eng_Latn" / "eng_Latn_x.txt").write_text("one\\n")
+    (tmp_path / "b" / "data" / "eng_Latn" / "eng_Latn_y.txt").write_text("two\\n")
+    fa, fb = corpus_fingerprint(tmp_path / "a"), corpus_fingerprint(tmp_path / "b")
+    assert fa != fb and fa == corpus_fingerprint(tmp_path / "a")

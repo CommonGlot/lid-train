@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lid-train"
+version = "0.1.0"
+description = "Train GlotLID language identification models end to end from the Hugging Face corpus."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+  # PyTorch training, -crop and the dictionary cache are on fastText-turbo's main branch (not yet on PyPI)
+  "fasttext-turbo @ git+https://github.com/CommonGlot/fastText-turbo.git",
+  "huggingface_hub>=0.24",
+  "numpy",
+]
+
+[project.optional-dependencies]
+torch = ["torch"]
+test = ["pytest"]
+
+[project.scripts]
+lid-train = "lidtrain.cli:main"
+
+[tool.setuptools]
+packages = ["lidtrain"]

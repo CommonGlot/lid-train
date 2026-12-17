@@ -79,6 +79,7 @@ def run(a):
     # training data
     pcfg = PrepareConfig(**{**rec["prepare"], "workers": min(threads, a.prepare_workers or threads)})
     pkey = {k: v for k, v in asdict(pcfg).items() if k not in ("workers",)}
+    pkey["shuffle"] = "per-shard"  # each shard shuffled with its own seed (prepare._shard)
     phash = hashlib.sha1(json.dumps(pkey, sort_keys=True).encode()).hexdigest()[:8]
     data = work / "data" / f"{commit if commit.startswith('local-') else commit[:7]}-{phash}"
     if "prepare" in force or not (data / "prepare.json").exists():
@@ -111,7 +112,7 @@ def run(a):
     if not a.no_check and ("check" in force or not (out / "check.json").exists()):
         from .steps import check
 
-        check(out, data / "test.txt", data, log=log)
+        check(out, data / "test.txt", data, log=log, threads=threads)
 
     summary = {"name": a.name, "recipe": rec, "corpus": {"repo": dl.REPO, "commit": commit},
                "data": str(data), "fasttext_turbo": _version(), "files": sorted(p.name for p in out.iterdir())}

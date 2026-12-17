@@ -143,6 +143,27 @@ def _pass_two(job):
     return label
 
 
+def _shard(job):
+    """Sorts and shuffles one shard (its parts' order depends on process ids; sorting makes the shuffle
+    reproducible) and writes it at its offset in train.txt. Lines are bytes: their sort order is that of the text."""
+    s, paths, train, offset, size = job
+    lines = []
+    for p in paths:
+        with open(p, "rb") as f:
+            lines += f.readlines()
+    lines.sort()
+    random.Random("%d-%d" % (_CFG.seed, s)).shuffle(lines)
+    data = b"".join(lines)
+    if len(data) != size:
+        raise RuntimeError(f"shard {s}: {len(data)} bytes, expected {size}")
+    with open(train, "r+b") as f:
+        f.seek(offset)
+        f.write(data)
+    for p in paths:
+        os.unlink(p)
+    return s
+
+
 def prepare(corpus: Path, out: Path, cfg: PrepareConfig, folders=("data",), log=print) -> Dict[str, int]:
     """Build OUT/{train,dev,test}.txt and OUT/labels.tsv. Returns the number of training lines per label."""
     out = Path(out)
@@ -181,17 +202,17 @@ def prepare(corpus: Path, out: Path, cfg: PrepareConfig, folders=("data",), log=
     with Pool(cfg.workers, _init, (cfg,)) as pool:
         for _ in pool.imap_unordered(_pass_two, jobs):
             pass
-    rng = random.Random(cfg.seed)
-    with open(out / "train.txt", "w", encoding="utf-8") as f_out:
-        for s in range(cfg.shards):
-            lines = []
-            for part in sorted(shard_dir.glob("%03d-*.txt" % s)):
-                with open(part, encoding="utf-8") as f:
-                    lines += f.readlines()
-                part.unlink()
-            lines.sort()  # the parts' order depends on process ids; sorting makes the shuffle reproducible
-            rng.shuffle(lines)
-            f_out.writelines(lines)
+    # every shard is sorted and shuffled by its own worker and written at its offset in train.txt
+    parts = [sorted(shard_dir.glob("%03d-*.txt" % s)) for s in range(cfg.shards)]
+    sizes = [sum(p.stat().st_size for p in ps) for ps in parts]
+    offsets = [sum(sizes[:s]) for s in range(cfg.shards)]
+    with open(out / "train.txt", "wb") as f_out:
+        f_out.truncate(sum(sizes))
+    shard_jobs = [(s, [str(p) for p in parts[s]], str(out / "train.txt"), offsets[s], sizes[s])
+                  for s in range(cfg.shards)]
+    with Pool(cfg.workers, _init, (cfg,)) as pool:
+        for _ in pool.imap_unordered(_shard, sorted(shard_jobs, key=lambda j: -j[4])):
+            pass
     shard_dir.rmdir()
     with open(out / "labels.tsv", "w", encoding="utf-8") as f:
         f.write("label\tpool\tsampled\tdev\ttest\n")
